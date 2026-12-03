@@ -55,6 +55,12 @@ web: ${NAME}-notodos.pdf
 
 view: ${NAME}.pdf
 	open $<
+ifeq ($(shell uname),Darwin)
+ifdef PREVIEW_ZOOM_TO_FIT
+	-osascript -e 'delay 0.5' -e 'tell application "Preview" to activate' \
+	  -e 'tell application "System Events" to keystroke "9" using command down'
+endif
+endif
 
 # Choices: aspell, ispell, hunspell
 # SPELLCHECK_I ?= aspell check
