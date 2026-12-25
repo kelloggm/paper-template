@@ -1,0 +1,131 @@
+# latexindent settings for this paper; run via `make format` or `make format-check`.
+#
+# Prose style: every sentence starts on its own line at column 0, and the
+# remaining lines of that sentence are indented by two spaces. Within a
+# sentence, there is a line break after every comma, semicolon and colon, and
+# lines longer than 80 columns are wrapped. Line breaks written by hand are kept.
+#
+# These settings only take effect with the -m and -rv switches.
+
+defaultIndent: "  "
+
+# Continuation lines of an \item are indented two spaces past the \item.
+indentRules:
+  item: "  "
+
+# Text inside \todo{...} is indented like regular text.
+noAdditionalIndent:
+  todo: 1
+
+modifyLineBreaks:
+  oneSentencePerLine:
+    manipulateSentences: 1
+    # Keep the line breaks already inside a sentence.
+    removeSentenceLineBreaks: 0
+    multipleSpacesToSingle: 0
+    # Indent for every line of a sentence after its first.
+    sentenceIndent: "  "
+    sentencesBeginWith:
+      A-Z: 1
+      a-z: 0
+      # A sentence may also begin with a macro (\tool, \noindent, \emph, ...),
+      # but not with one of these structural commands.
+      other: '\\(?!(?:(?:sub)*section|paragraph|label|begin|end|item|input|caption|centering)\b)[a-zA-Z]'
+    sentencesEndWith:
+      basicFullStop: 0
+      betterFullStop: 0
+      exclamationMark: 1
+      questionMark: 1
+      # A sentence ends at a full stop at the end of a line (closing brackets,
+      # braces and quotes may follow it), at a colon that is followed by a
+      # blank line or a \begin, or at a full stop followed by a capital letter
+      # (which starts a new line). The full stop of an abbreviation such as
+      # "e.g." or "et al." does not end a sentence; the same abbreviations are
+      # listed in the replacement below.
+      other: '(?<!e\.g)(?<!i\.e)(?<!\bcf)(?<!\bvs)(?<!\bal)(?<!\bFig)(?<!\bSec)(?<!\bEq)(?<!\bDr)\.(?:[)}\]'']*(?=\h*\R|\h*$)|(?=\h+[A-Z]))|:(?=\h*\R\h*(?:\R|\\begin))'
+    sentencesDoNOTcontain:
+      # A sentence never runs into an environment or across a blank line.
+      # LTXIN-TK-bl is the start of latexindent's internal blank-line marker.
+      other: '\\begin|LTXIN-TK-bl'
+
+# Break lines within a sentence (needs the -r or -rv switch).
+# Each line of prose is
+#  1. split into sentences,
+#  2. broken after every comma, semicolon and colon that is followed by a
+#     space, however short the line is, and
+#  3. wrapped at a space if it would still be longer than 80 columns.
+# Only existing spaces become line breaks, so the typeset text never changes.
+#
+# These are never broken: math, \<code>, [...] options, the arguments of
+# headings, \cite, \ref, \url and similar commands, and comments. Display math,
+# tables and code listings are left alone entirely, as is any line with an
+# alignment "&".
+#
+# This runs before latexindent indents the text, so the width available is
+# computed from what the indentation will be (from the nesting depth and whether
+# the line starts a sentence) instead of from the current indentation.
+# That makes the result the same however the input is indented, so running
+# `make format` twice is the same as running it once.
+replacements:
+  - when: before
+    substitution: |-
+      s/^(\h*\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray|displaymath|math|tabular|tabularx|tabulary|longtable|array|verbatim|Verbatim|lstlisting|minted|tikzpicture)\*?)\}(?s:.*?)\\end\{\2\}|\h*\\\[(?s:.*?)\\\]|\h*\$\$(?s:.*?)\$\$)|^([^\n]*)$/
+        my ($skipped, $line) = ($1, $3);
+        # $nesting: indentation of the enclosing environments.
+        # $fresh: whether the next line can start a sentence.
+        # $initem: whether this is the first sentence of an \item.
+        our ($nesting, $fresh, $initem);
+        ($nesting, $fresh, $initem) = (0, 1, 0) unless defined $nesting;
+        my $result = $skipped;
+        if (not defined $line or $line =~ m{^\h*(?:LTXIN-TK-bl\S*\h*)?$}) {
+          $result = $line if defined $line;
+          ($fresh, $initem) = (1, 0);
+        } else {
+          $result = $line;
+          my ($text, $comment) = $line =~ m{^((?:\\.|[^\\%])*)(.*)$};
+          if ($text =~ m{\S} and $text !~ m{(?<!\\)&}) {
+            my ($lead) = $text =~ m{^(\h*)};
+            $text =~ s{^\h+}{};
+            my ($gap) = $text =~ m{(\h*)$};
+            $text =~ s{\h+$}{};
+            my $arg = qr<\{(?:[^{}]|\{[^{}]*\})*\}>;
+            my $opt = qr<\[[^\]]*\]>;
+            # Hide the spaces of everything that must stay on one line.
+            $text =~ s{(\\\(.*?\\\)|(?<!\\)\$(?:\\.|[^\\\$])*\$|\\<[^>]*>|\\(?:begin|end|label|input|include|includegraphics|url|href|(?:sub)*section|(?:sub)?paragraph|[a-zA-Z]*(?:cite|ref)[a-zA-Z]*)\*?(?:$opt)*(?:$arg)+|$opt)}{my $keep = $1; $keep =~ tr{ \t}{\x01\x02}; $keep}ge;
+            my $heading = qr<^\\(?:begin|end|label|input|include|centering|(?:sub)*section|(?:sub)?paragraph)\*?(?:$opt)*(?:$arg)*$>;
+            my @out;
+            # Record a finished line, and note what the next one can be.
+            my $add = sub {
+              my ($piece) = @_;
+              push @out, $piece;
+              $fresh = ($piece =~ m{(?:[!?]|(?<!e\.g)(?<!i\.e)(?<!\bcf)(?<!\bvs)(?<!\bal)(?<!\bFig)(?<!\bSec)(?<!\bEq)(?<!\bDr)\.[)\}\]\x27]*)$} or $piece =~ $heading) ? 1 : 0;
+              $initem = 0 if $fresh;
+            };
+            my $room = sub {
+              my ($piece) = @_;
+              if ($piece =~ m{^\\item\b}) { $initem = 1; return 82 - $nesting; }
+              return 80 - $nesting if $initem or ($fresh and $piece =~ m{^(?:[A-Z]|\\[a-zA-Z])});
+              return 78 - $nesting;
+            };
+            for my $sentence (split m{(?<=[.!?])(?<!e\.g\.)(?<!i\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<!\bal\.)(?<!\bFig\.)(?<!\bSec\.)(?<!\bEq\.)(?<!\bDr\.)\h+(?=[A-Z])}, $text) {
+              for my $rest (split m{(?<=[,;:])(?<!\\[,;:])\h+(?=\S)}, $sentence) {
+                while (length($rest) > (my $width = $room->($rest))) {
+                  last unless $rest =~ m{^(.{1,$width})(?<![\\\h])\h+(\S.*)$} or $rest =~ m{^(.*?\S)(?<!\\)\h+(\S.*)$};
+                  my ($head, $tail) = ($1, $2);
+                  $add->($head);
+                  $rest = $tail;
+                }
+                $add->($rest);
+              }
+            }
+            $fresh = 0 if length $comment;
+            $result = $lead . join("\n", @out) . $gap . $comment;
+            $result =~ tr{\x01\x02}{ \t};
+            # Items are indented further than the text of other environments.
+            $nesting += $1 eq "begin" ? ($2 eq "document" ? 0 : $2 =~ m{^(?:itemize|enumerate|description|researchquestions)} ? 4 : 2)
+                                      : -($2 eq "document" ? 0 : $2 =~ m{^(?:itemize|enumerate|description|researchquestions)} ? 4 : 2)
+              while $text =~ m{\\(begin|end)\{([^{}]*)\}}g;
+          }
+        }
+        $result
+      /mgex

@@ -1,0 +1,12 @@
+# badness (https://badness.dev) settings for this paper; run via `make lint`.
+#
+# badness is used as a linter only. Do not run `badness format` here: it
+# removes the two-space indent on sentence continuation lines. Formatting is
+# done by latexindent (see latexindent.yaml and `make format`).
+
+# plume-bib is a separate checkout of shared bibliographies.
+extend-exclude = ["plume-bib/"]
+
+[lint]
+# Rules to disable, e.g. ignore = ["unreferenced-label"]
+# ignore = []

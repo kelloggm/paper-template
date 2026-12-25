@@ -56,6 +56,39 @@ web: ${NAME}-notodos.pdf
 view: ${NAME}.pdf
 	open $<
 
+# Formatting is done by latexindent, using the settings in latexindent.yaml.
+# Only prose files are formatted, not the preamble or macro definitions.
+LATEXINDENT ?= latexindent
+LATEXINDENT_FLAGS ?= -m -rv -l=latexindent.yaml -g=/dev/null
+FORMAT_FILES ?= $(filter-out ${NAME}.tex paper-ieee.tex macros.tex onefile.tex, $(wildcard *.tex)) $(wildcard tables/*.tex)
+
+# Reformat the prose files in place.
+.PHONY: format
+format:
+	@for file in ${FORMAT_FILES}; do \
+	  ${LATEXINDENT} ${LATEXINDENT_FLAGS} "$$file" > "$$file.fmt" \
+	    || { rm -f "$$file.fmt"; echo "latexindent failed on $$file"; exit 1; }; \
+	  if cmp -s "$$file" "$$file.fmt"; then rm -f "$$file.fmt"; \
+	  else mv "$$file.fmt" "$$file"; echo "reformatted $$file"; fi; \
+	done
+
+# Show what `make format` would change, and fail if it would change anything.
+.PHONY: format-check
+format-check:
+	@status=0; for file in ${FORMAT_FILES}; do \
+	  ${LATEXINDENT} ${LATEXINDENT_FLAGS} "$$file" > "$$file.fmt" \
+	    || { rm -f "$$file.fmt"; echo "latexindent failed on $$file"; exit 1; }; \
+	  diff -u "$$file" "$$file.fmt" || status=1; \
+	  rm -f "$$file.fmt"; \
+	done; exit $$status
+
+# Linting is done by badness (https://badness.dev), using the settings in
+# badness.toml. Use `badness lint` only; `badness format` undoes `make format`.
+BADNESS ?= badness
+.PHONY: lint
+lint:
+	${BADNESS} lint .
+
 # Choices: aspell, ispell, hunspell
 # SPELLCHECK_I ?= aspell check
 # SPELLCHECK_B ?= aspell list
