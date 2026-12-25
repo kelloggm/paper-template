@@ -1,0 +1,96 @@
+# latexindent settings for this paper; run via `make format` or `make format-check`.
+#
+# Prose style: every sentence starts on its own line at column 0, and the
+# remaining lines of that sentence are indented by two spaces. Line breaks
+# written by hand (e.g. after commas and semicolons) are kept. Lines longer
+# than 80 columns are wrapped, after a comma or semicolon where possible.
+#
+# These settings only take effect with the -m and -rv switches.
+
+defaultIndent: "  "
+
+# Continuation lines of an \item are indented two spaces past the \item.
+indentRules:
+  item: "  "
+
+# Text inside \todo{...} is indented like regular text.
+noAdditionalIndent:
+  todo: 1
+
+modifyLineBreaks:
+  oneSentencePerLine:
+    manipulateSentences: 1
+    # Keep the line breaks already inside a sentence.
+    removeSentenceLineBreaks: 0
+    multipleSpacesToSingle: 0
+    # Indent for every line of a sentence after its first.
+    sentenceIndent: "  "
+    sentencesBeginWith:
+      A-Z: 1
+      a-z: 0
+      # A sentence may also begin with a macro (\tool, \noindent, \emph, ...),
+      # but not with one of these structural commands.
+      other: '\\(?!(?:(?:sub)*section|paragraph|label|begin|end|item|input|caption|centering)\b)[a-zA-Z]'
+    sentencesEndWith:
+      basicFullStop: 0
+      betterFullStop: 0
+      exclamationMark: 1
+      questionMark: 1
+      # A sentence ends at a full stop at the end of a line (closing brackets,
+      # braces and quotes may follow it), at a colon that is followed by a
+      # blank line or a \begin, or at a full stop followed by a capital letter
+      # (which starts a new line).
+      other: '\.[)}\]'']*(?=\h*\R|\h*$)|:(?=\h*\R\h*(?:\R|\\begin))|\.(?=\h+[A-Z])'
+    sentencesDoNOTcontain:
+      # A sentence never runs into an environment or across a blank line.
+      # LTXIN-TK-bl is the start of latexindent's internal blank-line marker.
+      other: '\\begin|LTXIN-TK-bl'
+
+# Wrap lines longer than 80 columns (needs the -r or -rv switch).
+# A long line is first split into sentences. Each piece is then broken after
+# the last comma or semicolon that fits in 80 columns; if there is none, it is
+# broken at the last space that fits. Only a comma or semicolon followed by a
+# space is used, so the typeset text never changes. Headings, table rows and
+# lines containing a comment are left alone, as is a line that could only be
+# broken within its first 40 columns.
+replacements:
+  # Break after every comma, semicolon and colon that is followed by a space.
+  # Punctuation inside \cite{...}/\ref{...}-style arguments, [...] options and
+  # $...$ math is left alone, as are headings, table rows and lines
+  # containing a comment.
+  - when: before
+    substitution: |-
+      s/^(?!\h*\\(?:(?:sub)*section|paragraph|label|begin|end|input|caption|centering)\b)([^%&\n]*[,;:]\h+[^%&\n]*)$/
+        my $line = $1;
+        my ($lead) = $line =~ m{^(\h*)};
+        my $cont = $line =~ m{^\h*\\item\b} ? "$lead  " : length($lead) ? $lead : "  ";
+        my @kept;
+        $line =~ s{(\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^\}]*\}|\[[^\]]*\]|\$[^\$]*\$)}{push @kept, $1; "\x01" . $#kept . "\x02"}ge;
+        $line =~ s{([,;:])\h+(?=\S)}{$1\n$cont}g;
+        $line =~ s{\x01(\d+)\x02}{$kept[$1]}g;
+        $line
+      /mgex
+  # Then wrap whatever is still longer than 80 columns (rule described above).
+  - when: before
+    substitution: |-
+      s/^(?!\h*\\(?:(?:sub)*section|paragraph|label|begin|end|input|caption|centering)\b)([^%&\n]{81,})$/
+        my $line = $1;
+        my ($lead) = $line =~ m{^(\h*)};
+        my $cont = $line =~ m{^\h*\\item\b} ? "$lead  " : length($lead) ? $lead : "  ";
+        my @out;
+        my @sentences = split m{(?<=\.)\h+(?=[A-Z])}, $line;
+        for my $i (0 .. $#sentences) {
+          my $rest = $sentences[$i];
+          my $indent = $i ? "  " : $cont;
+          while (length($rest) > 80) {
+            my ($head, $tail);
+            if    ($rest =~ m{^(.{1,79}[,;])\h+(\S.*)$}) { ($head, $tail) = ($1, $2); }
+            elsif ($rest =~ m{^(.{40,80})\h+(\S.*)$})    { ($head, $tail) = ($1, $2); }
+            last unless defined $head and $head =~ m{\S} and length($indent . $tail) < length($rest);
+            push @out, $head;
+            $rest = $indent . $tail;
+          }
+          push @out, $rest;
+        }
+        join("\n", @out)
+      /mgex

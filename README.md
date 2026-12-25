@@ -5,6 +5,8 @@ parts are the `Makefile` (which contains a number of useful rules) and
 `macros.tex` (which contains a number of useful macros, such as `\<`, that you
 should familiarize yourself with and use as appropriate). The main file
 (`paper.tex`) also includes commonly-used packages, such as `cleverref`.
+[Optional linting and formatting](linting-and-formatting) tools are also available but not
+enabled by default.
 
 ## How to use
 
@@ -77,3 +79,25 @@ two options:
 2. Ignore the problem when editing in Overleaf.  Run `make` in this
 directory to generate a PDF with correct citations whenever needed.
 
+## Linting and Formatting
+
+Linting and formatting are not enabled by default for this repository.
+Opinionated (i.e., possibly non-standard) configurations are commited for
+[`badness`](https://badness.dev) and [`latexindent`](https://latexindentpl.readthedocs.io)
+for linting and formatting, respectively.
+
+### Requirements
+
+- [`badness`](https://badness.dev/dev/guide/installation)
+- [`latexindent`](https://latexindentpl.readthedocs.io/en/latest/sec-appendices.html)
+  - Though many TeX distributions come bundled with `latexindent`, additional Perl dependencies may
+    be required.
+
+## Relevant Files and Commands
+
+- `make format-check`: report what files would be changed by `make format` (dry run).
+- `make format`: reformat the `.tex` files in place with latexindent (settings in
+  [latexindent.yaml](./latexindent.yaml)) according to the following rules:
+    - One sentence per line, with the rest of each sentence indented by two spaces.
+    - Wrap lines over 80 columns (and after a comma or semicolon where possible).
+- `make lint`: lint the paper with `badness` (settings in badness.toml)
