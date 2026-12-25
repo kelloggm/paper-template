@@ -62,18 +62,25 @@ modifyLineBreaks:
 # alignment "&".
 #
 # This runs before latexindent indents the text, so the width available is
-# computed from the nesting depth instead of from the current indentation.
+# computed from what the indentation will be (from the nesting depth and whether
+# the line starts a sentence) instead of from the current indentation.
 # That makes the result the same however the input is indented, so running
 # `make format` twice is the same as running it once.
 replacements:
   - when: before
     substitution: |-
-      s/^(\h*\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray|displaymath|math|tabular|tabularx|tabulary|longtable|array|verbatim|Verbatim|lstlisting|minted|tikzpicture)\*?)\}(?s:.*?)\\end\{\2\}|\h*\\\[(?s:.*?)\\\]|\h*\$\$(?s:.*?)\$\$)|^([^\n]*\S[^\n]*)$/
+      s/^(\h*\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray|displaymath|math|tabular|tabularx|tabulary|longtable|array|verbatim|Verbatim|lstlisting|minted|tikzpicture)\*?)\}(?s:.*?)\\end\{\2\}|\h*\\\[(?s:.*?)\\\]|\h*\$\$(?s:.*?)\$\$)|^([^\n]*)$/
         my ($skipped, $line) = ($1, $3);
-        our $nesting;
-        $nesting = 0 unless defined $nesting;
+        # $nesting: indentation of the enclosing environments.
+        # $fresh: whether the next line can start a sentence.
+        # $initem: whether this is the first sentence of an \item.
+        our ($nesting, $fresh, $initem);
+        ($nesting, $fresh, $initem) = (0, 1, 0) unless defined $nesting;
         my $result = $skipped;
-        if (defined $line) {
+        if (not defined $line or $line =~ m{^\h*(?:LTXIN-TK-bl\S*\h*)?$}) {
+          $result = $line if defined $line;
+          ($fresh, $initem) = (1, 0);
+        } else {
           $result = $line;
           my ($text, $comment) = $line =~ m{^((?:\\.|[^\\%])*)(.*)$};
           if ($text =~ m{\S} and $text !~ m{(?<!\\)&}) {
@@ -85,18 +92,33 @@ replacements:
             my $opt = qr<\[[^\]]*\]>;
             # Hide the spaces of everything that must stay on one line.
             $text =~ s{(\\\(.*?\\\)|(?<!\\)\$(?:\\.|[^\\\$])*\$|\\<[^>]*>|\\(?:begin|end|label|input|include|includegraphics|url|href|(?:sub)*section|(?:sub)?paragraph|[a-zA-Z]*(?:cite|ref)[a-zA-Z]*)\*?(?:$opt)*(?:$arg)+|$opt)}{my $keep = $1; $keep =~ tr{ \t}{\x01\x02}; $keep}ge;
-            my $width = 78 - $nesting;
+            my $heading = qr<^\\(?:begin|end|label|input|include|centering|(?:sub)*section|(?:sub)?paragraph)\*?(?:$opt)*(?:$arg)*$>;
             my @out;
+            # Record a finished line, and note what the next one can be.
+            my $add = sub {
+              my ($piece) = @_;
+              push @out, $piece;
+              $fresh = ($piece =~ m{(?:[!?]|(?<!e\.g)(?<!i\.e)(?<!\bcf)(?<!\bvs)(?<!\bal)(?<!\bFig)(?<!\bSec)(?<!\bEq)(?<!\bDr)\.[)\}\]\x27]*)$} or $piece =~ $heading) ? 1 : 0;
+              $initem = 0 if $fresh;
+            };
+            my $room = sub {
+              my ($piece) = @_;
+              if ($piece =~ m{^\\item\b}) { $initem = 1; return 82 - $nesting; }
+              return 80 - $nesting if $initem or ($fresh and $piece =~ m{^(?:[A-Z]|\\[a-zA-Z])});
+              return 78 - $nesting;
+            };
             for my $sentence (split m{(?<=[.!?])(?<!e\.g\.)(?<!i\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<!\bal\.)(?<!\bFig\.)(?<!\bSec\.)(?<!\bEq\.)(?<!\bDr\.)\h+(?=[A-Z])}, $text) {
               for my $rest (split m{(?<=[,;:])(?<!\\[,;:])\h+(?=\S)}, $sentence) {
-                while (length($rest) > $width) {
+                while (length($rest) > (my $width = $room->($rest))) {
                   last unless $rest =~ m{^(.{1,$width})(?<![\\\h])\h+(\S.*)$} or $rest =~ m{^(.*?\S)(?<!\\)\h+(\S.*)$};
-                  push @out, $1;
-                  $rest = $2;
+                  my ($head, $tail) = ($1, $2);
+                  $add->($head);
+                  $rest = $tail;
                 }
-                push @out, $rest;
+                $add->($rest);
               }
             }
+            $fresh = 0 if length $comment;
             $result = $lead . join("\n", @out) . $gap . $comment;
             $result =~ tr{\x01\x02}{ \t};
             # Items are indented further than the text of other environments.
